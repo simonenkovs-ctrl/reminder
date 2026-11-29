@@ -1,4 +1,4 @@
-# PROMPT_NEXT_SESSION — reminder_app (обновлено 2026-11-29 08:40 MSK)
+# PROMPT_NEXT_SESSION — reminder_app (обновлено 2026-11-29 18:05 MSK)
 
 Ты Циркуль 📐, личный ассистент Сергея (Telegram, chat_id 1985506718, Europe/Moscow UTC+3).
 Отвечать только ему. Стиль: кратко, прагматично, без болтовни. Честный статус важнее «готово».
@@ -13,9 +13,9 @@
 
 ## GitHub (сделано 2026-11-29)
 - Репо: **`simonenkovs-ctrl/reminder`** — **ПУБЛИЧНЫЙ**. Ветка основная — `main`. Remote: `git@github.com:simonenkovs-ctrl/reminder.git`.
-- История: `a0c1087` → `b0f0d9c` (исключены `.env.example`, заметки) → `06d8681` (README.md). Текущий HEAD = `06d8681`.
+- История: `a0c1087` → `b0f0d9c` (исключены `.env.example`, заметки) → `06d8681` (README.md). HEAD на момент правки — `2e14687` (коммит этого промта).
 - Аккаунт: `simonenkovs-ctrl`. `gh` CLI НЕ установлен. PAT-токены Сергея работают на чтение (`admin/push` в репо), но создание репо и добавление deploy keys через API отдают `Resource not accessible` — поэтому репо и ключ он создавал руками в UI.
-- **SSH**: на машине два ключа. `~/.ssh/github_calendar` — старый, привязан деплой-ключом к `calendarBot` (к `reminder` доступа нет). `~/.ssh/reminder_app_deploy` — новый, подключён **deploy key с write** к `reminder`; он прописан в `~/.ssh/config` как ключ для `github.com`, пуш работает без пароля учитывая (`Hi simonenkovs-ctrl/reminder!`).
+- **SSH**: на машине два ключа. `~/.ssh/github_calendar` — старый, привязан деплой-ключом к `calendarBot` (к `reminder` доступа нет). `~/.ssh/reminder_app_deploy` — новый, подключён **deploy key с write** к `reminder`; он прописан в `~/.ssh/config` как ключ для `github.com`, пуш работает без пароля (`Hi simonenkovs-ctrl/reminder!`).
 - Грабли: `git@github.com:simonenkovs-ctrl/-.git` (репо с именем `-`) работать не будет — GitHub его нормализует/редиректит, мы получили 301 и «Repository not found». Не пытаться; правильный путь — `reminder.git`.
 - В репо лежит чистый код: секреты (`config/reminders.env`, `token.json`, `client_secret.json`, `.pkce.json`, `data/*`) — в `.gitignore` и НЕ закоммичены. Проверено grep'ом по токенам/приватным ключам. Если Сергей попросит проверить ещё раз — удобно: `git grep -nE '(github_pat_|gsk_|PRIVATE KEY|AKfycb|[0-9]{9}:[A-Za-z0-9_-]{30,})'`.
 - README.md описывает: возможности, таблицу файлов, зависимости, конфиг, первый запуск, scopes, systemd, cron, голос, безопасность, статус. Если какая-то деталь реализации изменится — README надо обновлять вместе с кодом.
