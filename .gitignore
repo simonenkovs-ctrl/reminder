@@ -1,0 +1,26 @@
+# venv
+.venv/
+__pycache__/
+*.pyc
+
+# секреты и токены
+config/*.env
+config/*.env.bak.*
+token.json
+token.json.bak.*
+client_secret.json
+.pkce.json
+# бэкапы кода
+*.bak
+*.orig.*
+*.snap*
+*.brokenclean.*
+# данные с личной информацией
+data/birthdays.json
+data/owner_chat_id.txt
+data/reminders.json
+# логи
+*.log
+
+# рабочие заметки
+.work_notes.md
