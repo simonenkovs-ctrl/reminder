@@ -24,3 +24,8 @@ data/reminders.json
 
 # рабочие заметки
 .work_notes.md
+a1.json
+a2.json
+
+# рабочие заметки — не в репозиторий
+PROMPT_NEXT_SESSION.md
