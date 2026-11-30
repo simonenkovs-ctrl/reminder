@@ -2,8 +2,6 @@ import os
 import asyncio
 import logging
 import uuid
-from datetime import datetime
-
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
@@ -33,6 +31,7 @@ groq_client = Groq(api_key=GROQ_API_KEY)
 
 class States(StatesGroup):
     waiting_for_confirm = State()
+    waiting_for_edit = State()
 
 def get_confirm_kb(rem_id):
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -42,24 +41,247 @@ def get_confirm_kb(rem_id):
         ]
     ])
 
+
+def get_item_kb(rem_id):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✏️ Изменить", callback_data=f"rem_edit_{rem_id}")],
+        [InlineKeyboardButton(text="🗑 Удалить", callback_data=f"rem_delete_{rem_id}")],
+    ])
+
+
+def get_delete_confirm_kb(rem_id):
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Да, удалить", callback_data=f"rem_del_yes_{rem_id}"),
+        InlineKeyboardButton(text="Отмена", callback_data=f"rem_del_no_{rem_id}"),
+    ]])
+
+
+def delete_confirmation_text(item):
+    description = (
+        f"{item.get('date', '—')} {item.get('time', '—')} — "
+        f"{item.get('message', '(без текста)')}"
+    )
+    if item.get("calendar_event_id"):
+        return f"Удалить из Google Calendar и локального списка?\n{description}"
+    return (
+        f"Удалить локальную запись?\n{description}\n"
+        "⚠️ У неё нет ID Google-события, поэтому событие в календаре останется."
+    )
+
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message):
-    if message.from_user.id != OWNER_ID: return
-    await message.answer("Привет! Я твой личный бот напоминаний. Пришли мне текст или голос (например: 'Завтра в 18:00 забрать посылку').")
+    if message.from_user.id != OWNER_ID:
+        return
+    await message.answer(
+        "Привет! Пришли текст или голос с напоминанием "
+        "(например: «завтра в 18:00 забрать посылку»).\n"
+        "Команды: /list — список и управление, /del ID — удалить с подтверждением."
+    )
+
+
+@dp.message(Command("help"))
+async def cmd_help(message: types.Message):
+    if message.from_user.id != OWNER_ID:
+        return
+    await message.answer(
+        "Напиши напоминание обычным текстом или голосом.\n"
+        "/list — список с кнопками изменения/удаления\n"
+        "/del ID — удалить запись с подтверждением\n"
+        "/cancel — отменить ввод при изменении"
+    )
 
 @dp.message(Command("list"))
 async def cmd_list(message: types.Message):
-    if message.from_user.id != OWNER_ID: return
+    if message.from_user.id != OWNER_ID:
+        return
     items = store.load()
     if not items:
         await message.answer("Список напоминаний пуст.")
         return
-    
-    res = "📅 Мои напоминания:\n\n"
-    for i in items:
-        rec = f"• {i['date']} {i['time']} — {i['message']} ({i['recurrence']})"
-        res += rec + "\n"
-    await message.answer(res)
+
+    await message.answer("📅 Мои напоминания. Для каждого можно изменить или удалить:")
+    for item in items:
+        recurrence = " · ежемесячно" if item.get("recurrence") == "monthly" else ""
+        calendar_note = "" if item.get("calendar_event_id") else " · ⚠️ без связи с Calendar"
+        text = (
+            f"{item.get('date', '—')} {item.get('time', '—')} — "
+            f"{item.get('message', '(без текста)')}\n"
+            f"ID: {item.get('id', '—')}{recurrence}{calendar_note}"
+        )
+        await message.answer(text, reply_markup=get_item_kb(item["id"]))
+
+
+async def delete_reminder(rem_id):
+    """Delete the linked calendar event first, then the local record."""
+    item = store.find(rem_id)
+    if not item:
+        return False, "Напоминание не найдено. Обнови список командой /list."
+    event_id = item.get("calendar_event_id")
+    if event_id:
+        try:
+            gcal_sync.delete_event(event_id)
+        except Exception as exc:
+            logging.error("Google Calendar delete failed for %s: %s", rem_id, exc)
+            return False, "Не удалил: не получилось удалить событие из Google Calendar. Локальная запись сохранена."
+    if not store.delete(rem_id):
+        return False, "Локальная запись уже отсутствует."
+    note = ""
+    if not event_id:
+        note = "\n⚠️ У записи нет ID Google-события; удалил только из локального списка."
+    return True, "✅ Напоминание удалено." + note
+
+
+@dp.message(Command("del"))
+async def cmd_delete(message: types.Message):
+    if message.from_user.id != OWNER_ID:
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2 or len(parts[1].strip()) != 8:
+        await message.answer("Формат: /del <ID>\nID можно посмотреть командой /list.")
+        return
+    rem_id = parts[1].strip().lower()
+    if not all(ch in "0123456789abcdef" for ch in rem_id):
+        await message.answer("ID должен состоять из 8 шестнадцатеричных символов. Посмотри его в /list.")
+        return
+    item = store.find(rem_id)
+    if not item:
+        await message.answer("Напоминание не найдено. Проверь ID командой /list.")
+        return
+    await message.answer(
+        delete_confirmation_text(item),
+        reply_markup=get_delete_confirm_kb(rem_id),
+    )
+
+
+@dp.callback_query(F.data.startswith("rem_edit_"))
+async def begin_edit(callback: types.CallbackQuery, state: FSMContext):
+    if callback.from_user.id != OWNER_ID:
+        return
+    rem_id = callback.data.removeprefix("rem_edit_")
+    item = store.find(rem_id)
+    if not item:
+        await callback.answer("Напоминание не найдено.", show_alert=True)
+        return
+    await state.update_data(edit_reminder_id=rem_id)
+    await state.set_state(States.waiting_for_edit)
+    warning = ""
+    if not item.get("calendar_event_id"):
+        warning = "\n⚠️ У старой записи нет связи с Google Calendar; изменится только локальная копия."
+    await callback.message.answer(
+        "Пришли новое напоминание целиком, например: «завтра в 18:00 забрать посылку».\n"
+        "Текущая запись останется без изменений, если отменить ввод командой /cancel."
+        + warning
+    )
+    await callback.answer()
+
+
+@dp.message(Command("cancel"), States.waiting_for_edit)
+async def cancel_edit(message: types.Message, state: FSMContext):
+    if message.from_user.id != OWNER_ID:
+        return
+    await state.clear()
+    await message.answer("Изменение отменено, запись не менял.")
+
+
+@dp.message(Command("cancel"))
+async def cancel_without_edit(message: types.Message):
+    if message.from_user.id != OWNER_ID:
+        return
+    await message.answer("Сейчас нечего отменять.")
+
+
+@dp.message(States.waiting_for_edit, F.text)
+async def finish_edit(message: types.Message, state: FSMContext):
+    if message.from_user.id != OWNER_ID:
+        return
+    data = await state.get_data()
+    rem_id = data.get("edit_reminder_id")
+    item = store.find(rem_id)
+    if not item:
+        await state.clear()
+        await message.answer("Напоминание не найдено; обнови список командой /list.")
+        return
+
+    date_str, time_str, title = parser.parse(message.text)
+    if store.has_duplicate(date_str, time_str, title, exclude_id=rem_id):
+        await state.clear()
+        await message.answer(
+            "Такое напоминание уже есть на эту дату и время; запись не изменил."
+        )
+        return
+    event_id = item.get("calendar_event_id")
+    if event_id:
+        try:
+            gcal_sync.update_event(event_id, title, date_str, time_str)
+        except Exception as exc:
+            logging.error("Google Calendar update failed for %s: %s", rem_id, exc)
+            await message.answer(
+                "Не получилось обновить Google Calendar; локальная запись не изменена. "
+                "Попробуй ещё раз позже."
+            )
+            await state.clear()
+            return
+
+    updated = store.update(rem_id, date_str, time_str, title)
+    await state.clear()
+    if not updated:
+        await message.answer(
+            "Не удалось обновить запись: возможно, такого ID больше нет "
+            "или уже существует дубль."
+        )
+        return
+    note = ""
+    if not event_id:
+        note = "\n⚠️ Обновил только локальный список: у старой записи нет ID Google-события."
+    await message.answer(
+        f"✅ Обновлено: {updated['date']} {updated['time']} — {updated['message']}" + note
+    )
+
+
+@dp.callback_query(F.data.startswith("rem_delete_"))
+async def ask_delete(callback: types.CallbackQuery):
+    if callback.from_user.id != OWNER_ID:
+        return
+    rem_id = callback.data.removeprefix("rem_delete_")
+    item = store.find(rem_id)
+    if not item:
+        await callback.answer("Напоминание не найдено.", show_alert=True)
+        return
+    await callback.message.edit_text(
+        delete_confirmation_text(item),
+        reply_markup=get_delete_confirm_kb(rem_id),
+    )
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("rem_del_yes_"))
+async def confirm_delete(callback: types.CallbackQuery):
+    if callback.from_user.id != OWNER_ID:
+        return
+    rem_id = callback.data.removeprefix("rem_del_yes_")
+    deleted, result = await delete_reminder(rem_id)
+    if deleted:
+        await callback.message.edit_text(result)
+    else:
+        if store.find(rem_id):
+            await callback.message.edit_reply_markup(reply_markup=get_item_kb(rem_id))
+        else:
+            await callback.message.edit_text(result)
+        await callback.answer(result, show_alert=True)
+        return
+    await callback.answer("Удалено.")
+
+
+@dp.callback_query(F.data.startswith("rem_del_no_"))
+async def cancel_delete(callback: types.CallbackQuery):
+    if callback.from_user.id != OWNER_ID:
+        return
+    rem_id = callback.data.removeprefix("rem_del_no_")
+    if store.find(rem_id):
+        await callback.message.edit_reply_markup(reply_markup=get_item_kb(rem_id))
+    else:
+        await callback.message.edit_text("Напоминание уже удалено.")
+    await callback.answer("Удаление отменено.")
 
 async def process_text_input(message: types.Message, text: str, state: FSMContext):
     date_str, time_str, clean_text = parser.parse(text)
@@ -123,24 +345,38 @@ async def conf_yes(callback: types.CallbackQuery, state: FSMContext):
         return
     
     recurrence = store.guess_recurrence(pending["message"])
-    rec = store.add(pending["date"], pending["time"], pending["message"], recurrence)
-    
-    gcal_ok = False
-    gcal_err = ''
-    try:
-        ev = gcal_sync.create_event(pending["message"], pending["date"], pending["time"])
-        gcal_ok = bool(ev.get("id"))
-    except Exception as e:
-        gcal_err = str(e)[:200]
-        logging.error(f"GCal error: {e}")
+    rec, created = store.add(
+        pending["date"], pending["time"], pending["message"], recurrence
+    )
 
-    msg = f"✅ Сохранено!\n📅 {rec['date']} {rec['time']}\n📝 {rec['message']}"
+    gcal_ok = bool(rec.get("calendar_event_id"))
+    gcal_err = ""
+    if created:
+        try:
+            ev = gcal_sync.create_event(
+                pending["message"], pending["date"], pending["time"]
+            )
+            event_id = ev.get("id")
+            gcal_ok = bool(event_id)
+            if event_id:
+                store.set_calendar_event_id(rec["id"], event_id)
+                rec["calendar_event_id"] = event_id
+        except Exception as exc:
+            gcal_err = str(exc)[:200]
+            logging.error("GCal create failed for %s: %s", rec["id"], exc)
+
+    if created:
+        msg = f"✅ Сохранено!\n📅 {rec['date']} {rec['time']}\n📝 {rec['message']}"
+    else:
+        msg = f"ℹ️ Такое напоминание уже есть; дубль не создавал.\n📅 {rec['date']} {rec['time']}\n📝 {rec['message']}"
     if recurrence == "monthly":
         msg += "\n🔄 Повтор: ежемесячно"
     if gcal_ok:
         msg += "\n\n\U0001F4C5 Записано в Google Календарь"
-    else:
+    elif created:
         msg += "\n\n\u26A0\uFE0F В календарь не записано: " + (gcal_err or "неизвестная ошибка")
+    elif not rec.get("calendar_event_id"):
+        msg += "\n\n⚠️ У существующей записи нет связанного Google-события."
         
     await callback.message.edit_text(msg)
     await state.clear()

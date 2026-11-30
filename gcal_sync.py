@@ -69,13 +69,7 @@ DEFAULT_DURATION_MIN = 30
 MSK = timezone(timedelta(hours=3))
 
 
-def create_event(summary, date_str, time_str, duration_min=DEFAULT_DURATION_MIN):
-    """Create event in Google Calendar (primary), return dict."""
-    day, month, year = (int(x) for x in date_str.split("."))
-    hour, minute = (int(x) for x in time_str.split(":"))
-    start = datetime(year, month, day, hour, minute, tzinfo=MSK)
-    end = start + timedelta(minutes=duration_min)
-
+def _calendar_service():
     creds = get_credentials()
     if creds is None:
         raise RuntimeError("token.json not found")
@@ -85,14 +79,42 @@ def create_event(summary, date_str, time_str, duration_min=DEFAULT_DURATION_MIN)
             TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
         else:
             raise RuntimeError("token invalid")
+    return build("calendar", "v3", credentials=creds)
 
-    service = build("calendar", "v3", credentials=creds)
-    body = {
+
+def _event_body(summary, date_str, time_str, duration_min=DEFAULT_DURATION_MIN):
+    day, month, year = (int(x) for x in date_str.split("."))
+    hour, minute = (int(x) for x in time_str.split(":"))
+    start = datetime(year, month, day, hour, minute, tzinfo=MSK)
+    end = start + timedelta(minutes=duration_min)
+    return {
         "summary": summary,
         "start": {"dateTime": start.isoformat(), "timeZone": "Europe/Moscow"},
         "end": {"dateTime": end.isoformat(), "timeZone": "Europe/Moscow"},
     }
+
+
+def create_event(summary, date_str, time_str, duration_min=DEFAULT_DURATION_MIN):
+    """Create event in Google Calendar (primary), return dict."""
+    service = _calendar_service()
+    body = _event_body(summary, date_str, time_str, duration_min)
     return service.events().insert(calendarId="primary", body=body).execute()
+
+
+def update_event(event_id, summary, date_str, time_str,
+                 duration_min=DEFAULT_DURATION_MIN):
+    """Update an event created by this bot."""
+    service = _calendar_service()
+    body = _event_body(summary, date_str, time_str, duration_min)
+    return service.events().patch(
+        calendarId="primary", eventId=event_id, body=body
+    ).execute()
+
+
+def delete_event(event_id):
+    """Delete an event created by this bot."""
+    service = _calendar_service()
+    service.events().delete(calendarId="primary", eventId=event_id).execute()
 
 
 def load_reminders() -> list:
