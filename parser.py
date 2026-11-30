@@ -43,6 +43,31 @@ HOUR_RE = re.compile(r"\bв\s+(\d{1,2})\s*(?:час|ч)\b")
 DAYMONTH_RE = re.compile(r"\b(\d{1,2})\s+(?:числа)?\s*([а-яё]+)")
 REL_RE = re.compile(r"\bчерез\s+(\d+)\s+(день|дня|дней|недел\w*)")
 
+_MONTH_WORD = "(?:" + "|".join(re.escape(x) for x in MONTHS.values() if x != "май") + r"|ма[йяе])"
+_CLEAN_RE = re.compile(
+    r"\bчерез\s+\d+\s+(?:день|дня|дней)\b"
+    r"|\bчерез\s+недел(?:ю|и|я|ей)?\b"
+    r"|\b(?:завтра|послезавтра|сегодня)\b"
+    r"|\b\d{1,2}\s+(?:числа\s+)?" + _MONTH_WORD + r"\w*\b"
+    r"|\b" + _MONTH_WORD + r"\w*\s+\d{1,2}\b"
+    r"|\bмесяц\s+\d{1,2}\b"
+    r"|\b\d{1,2}[./]\d{1,2}(?:[./]\d{4})?\b"
+    r"|\bв\s+\d{1,2}:\d{2}\b"
+    r"|\b\d{1,2}:\d{2}\b"
+    r"|\bв\s+\d{1,2}\s+час(?:а|ов)?\b"
+    r"|\b\d{1,2}\s+час(?:а|ов)?\b",
+    re.IGNORECASE,
+)
+
+
+def _clean_text(text):
+    """Remove parsed date/time phrases while keeping a safe event title."""
+    cleaned = _CLEAN_RE.sub(" ", text)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,;.-—:")
+    if len(cleaned) < 2:
+        return text
+    return cleaned[0].upper() + cleaned[1:]
+
 
 def _time_from(text):
     m = TIME_RE.search(text)
@@ -100,4 +125,4 @@ def parse(text, base=None):
     final_date = res_date.strftime("%d.%m.%Y")
     final_time = res_time or DEFAULT_TIME
     
-    return final_date, final_time, b
+    return final_date, final_time, _clean_text(b)
