@@ -29,3 +29,7 @@ a2.json
 
 # рабочие заметки — не в репозиторий
 PROMPT_NEXT_SESSION.md
+
+# runtime logs and local backups
+logs/
+backups/
