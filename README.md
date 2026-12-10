@@ -37,7 +37,10 @@
 | `bd_login.py`, `bd_preview.py` | Вспомогательные скрипты для отладки доступа к контактам |
 | `reminder.py` | Ранняя консольная версия планировщика (не участвует в работе бота) |
 | `chk_scope.py`, `clean_patch.py` | Утилиты проверки scope токена и правки патчей |
-| `PROMPT_NEXT_SESSION.md` | Рабочие заметки по состоянию проекта и задачам |
+| `tests/` | pytest-тесты парсера, store, gcal_sync и управления ботом |
+| `requirements.txt` | зафиксированные зависимости для развёртывания |
+| `systemd/reminder-stt.service` | юнит systemd-сервиса |
+| `config/reminders.env.example` | шаблон конфигурации |
 
 ## Зависимости
 
@@ -52,9 +55,11 @@ google-auth
 google-auth-oauthlib
 ```
 
+Версии зафиксированы в `requirements.txt` — установка: `pip install -r requirements.txt`.
+
 ## Конфигурация
 
-Все секреты лежат вне репозитория — в `config/reminders.env` (права `600`) и `token.json`.
+Все секреты лежат вне репозитория — в `config/reminders.env` (права `600`) и `token.json`. Шаблон для заполнения — `config/reminders.env.example`.
 В репозитории эти файлы прописаны в `.gitignore`.
 
 `config/reminders.env`:
@@ -78,8 +83,7 @@ Google Calendar работает не через сервисный аккаун
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install aiogram==3.13.1 groq==1.7.0 python-dotenv \
-    google-api-python-client google-auth google-auth-oauthlib
+.venv/bin/pip install -r requirements.txt
 
 # положить client_secret.json, затем пройти авторизацию:
 .venv/bin/python gcal_sync.py authurl     # откроет ссылку согласия
@@ -102,11 +106,25 @@ python3 -m venv .venv
 Через systemd-юнит `reminder-stt.service`:
 
 ```ini
+[Unit]
+Description=Reminder app: Telegram-бот (текст/голос -> Google Calendar)
+After=network-online.target
+Wants=network-online.target
+
 [Service]
+Type=simple
 WorkingDirectory=/opt/reminder_app
 ExecStart=/opt/reminder_app/.venv/bin/python /opt/reminder_app/stt_bot.py
+StandardOutput=append:/opt/reminder_app/bot.log
+StandardError=append:/opt/reminder_app/bot.log
 Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
 ```
+
+Юнит лежит в репозитории: `systemd/reminder-stt.service`. Установка: скопировать в `/etc/systemd/system/`, затем `systemctl daemon-reload && systemctl enable --now reminder-stt.service`.
 
 Перезапуск и проверка:
 
@@ -133,6 +151,15 @@ tail -f /opt/reminder_app/bot.log
 Голосовые сообщения обрабатываются через Groq (`whisper-large-v3`, язык `ru`),
 результат выводится как «Распознал: …» и передаётся в тот же конвейер разбора и
 подтверждения, что и текст.
+
+## Тесты
+
+pytest не входит в runtime-зависимости, ставится отдельно:
+
+```bash
+.venv/bin/pip install pytest
+.venv/bin/python -m pytest tests/ -q
+```
 
 ## Безопасность
 
