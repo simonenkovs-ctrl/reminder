@@ -1,0 +1,16 @@
+[Unit]
+Description=Reminder app: Telegram-бот (текст/голос -> Google Calendar)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/reminder_app
+ExecStart=/opt/reminder_app/.venv/bin/python /opt/reminder_app/stt_bot.py
+StandardOutput=append:/opt/reminder_app/bot.log
+StandardError=append:/opt/reminder_app/bot.log
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

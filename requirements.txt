@@ -1,0 +1,8 @@
+# Runtime-зависимости reminder_app.
+# aiogram и groq зафиксированы по версиям, проверенным на сервере.
+aiogram==3.13.1
+groq==1.7.0
+python-dotenv==1.2.4
+google-api-python-client==2.204.0
+google-auth==2.63.4
+google-auth-oauthlib==1.5.0
