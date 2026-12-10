@@ -125,7 +125,7 @@ class BotManagementTests(unittest.IsolatedAsyncioTestCase):
         existing, _ = store.add("01.12.2026", "12:00", "Задача")
         item, _ = store.add("02.12.2026", "13:00", "Другая задача")
         state = FakeState({"edit_reminder_id": item["id"]})
-        message = FakeMessage("1 декабря в 12:00 задача")
+        message = FakeMessage("01.12.2026 в 12:00 задача")
 
         with patch.object(stt_bot.gcal_sync, "update_event") as update_event:
             await stt_bot.finish_edit(message, state)
