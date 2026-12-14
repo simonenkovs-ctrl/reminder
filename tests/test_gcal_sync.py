@@ -61,5 +61,47 @@ class CalendarEventTests(unittest.TestCase):
         self.assertIsNone(result)
 
 
+class RecurrenceEventTests(unittest.TestCase):
+    def test_event_body_includes_monthly_rrule(self):
+        body = gcal_sync._event_body("Укол", "28.11.2026", "09:00", recurrence="monthly")
+
+        self.assertEqual(body["recurrence"], ["RRULE:FREQ=MONTHLY;BYMONTHDAY=28"])
+
+    def test_event_body_without_recurrence_has_no_rrule(self):
+        body = gcal_sync._event_body("Разовая встреча", "05.12.2026", "14:30")
+
+        self.assertNotIn("recurrence", body)
+
+    def test_build_rrule_only_supports_monthly(self):
+        self.assertIsNone(gcal_sync.build_rrule(None, "28.11.2026"))
+        self.assertIsNone(gcal_sync.build_rrule("yearly", "28.11.2026"))
+        self.assertEqual(
+            gcal_sync.build_rrule("monthly", "28.11.2026"),
+            "RRULE:FREQ=MONTHLY;BYMONTHDAY=28",
+        )
+
+    @patch.object(gcal_sync, "_calendar_service")
+    def test_create_event_passes_recurrence_into_insert_body(self, service_factory):
+        service = MagicMock()
+        service_factory.return_value = service
+
+        gcal_sync.create_event("Укол", "28.11.2026", "09:00", recurrence="monthly")
+
+        body = service.events.return_value.insert.call_args.kwargs["body"]
+        self.assertEqual(body["recurrence"], ["RRULE:FREQ=MONTHLY;BYMONTHDAY=28"])
+
+    @patch.object(gcal_sync, "_calendar_service")
+    def test_update_event_passes_recurrence_into_patch_body(self, service_factory):
+        service = MagicMock()
+        service_factory.return_value = service
+
+        gcal_sync.update_event(
+            "event-123", "Укол", "28.11.2026", "09:00", recurrence="monthly"
+        )
+
+        body = service.events.return_value.patch.call_args.kwargs["body"]
+        self.assertEqual(body["recurrence"], ["RRULE:FREQ=MONTHLY;BYMONTHDAY=28"])
+
+
 if __name__ == "__main__":
     unittest.main()

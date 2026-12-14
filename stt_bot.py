@@ -209,10 +209,13 @@ async def finish_edit(message: types.Message, state: FSMContext):
             "Такое напоминание уже есть на эту дату и время; запись не изменил."
         )
         return
+    new_recurrence = store.guess_recurrence(title)
     event_id = item.get("calendar_event_id")
     if event_id:
         try:
-            gcal_sync.update_event(event_id, title, date_str, time_str)
+            gcal_sync.update_event(
+                event_id, title, date_str, time_str, recurrence=new_recurrence
+            )
         except Exception as exc:
             logging.error("Google Calendar update failed for %s: %s", rem_id, exc)
             await message.answer(
@@ -222,7 +225,9 @@ async def finish_edit(message: types.Message, state: FSMContext):
             await state.clear()
             return
 
-    updated = store.update(rem_id, date_str, time_str, title)
+    updated = store.update(
+        rem_id, date_str, time_str, title, recurrence=new_recurrence
+    )
     await state.clear()
     if not updated:
         await message.answer(
@@ -354,7 +359,8 @@ async def conf_yes(callback: types.CallbackQuery, state: FSMContext):
     if created:
         try:
             ev = gcal_sync.create_event(
-                pending["message"], pending["date"], pending["time"]
+                pending["message"], pending["date"], pending["time"],
+                recurrence=recurrence,
             )
             event_id = ev.get("id")
             gcal_ok = bool(event_id)

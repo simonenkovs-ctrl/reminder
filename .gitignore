@@ -19,6 +19,7 @@ client_secret.json
 data/birthdays.json
 data/owner_chat_id.txt
 data/reminders.json
+data/sent_log.json
 # логи
 *.log
 

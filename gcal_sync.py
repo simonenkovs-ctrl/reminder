@@ -95,30 +95,48 @@ def _calendar_service():
     return build("calendar", "v3", credentials=creds)
 
 
-def _event_body(summary, date_str, time_str, duration_min=DEFAULT_DURATION_MIN):
+def build_rrule(recurrence, date_str):
+    """RRULE string for a recurrence value, or None for one-off events.
+
+    ``date_str`` ('DD.MM.YYYY') is the first occurrence that anchors the rule.
+    Only "monthly" is supported today; anything else yields None.
+    """
+    if recurrence != "monthly":
+        return None
+    day = int(date_str.split(".")[0])
+    return f"RRULE:FREQ=MONTHLY;BYMONTHDAY={day}"
+
+
+def _event_body(summary, date_str, time_str, duration_min=DEFAULT_DURATION_MIN,
+                recurrence=None):
     day, month, year = (int(x) for x in date_str.split("."))
     hour, minute = (int(x) for x in time_str.split(":"))
     start = datetime(year, month, day, hour, minute, tzinfo=MSK)
     end = start + timedelta(minutes=duration_min)
-    return {
+    body = {
         "summary": summary,
         "start": {"dateTime": start.isoformat(), "timeZone": "Europe/Moscow"},
         "end": {"dateTime": end.isoformat(), "timeZone": "Europe/Moscow"},
     }
+    rrule = build_rrule(recurrence, date_str)
+    if rrule:
+        body["recurrence"] = [rrule]
+    return body
 
 
-def create_event(summary, date_str, time_str, duration_min=DEFAULT_DURATION_MIN):
+def create_event(summary, date_str, time_str, duration_min=DEFAULT_DURATION_MIN,
+                 recurrence=None):
     """Create event in Google Calendar (primary), return dict."""
     service = _calendar_service()
-    body = _event_body(summary, date_str, time_str, duration_min)
+    body = _event_body(summary, date_str, time_str, duration_min, recurrence)
     return service.events().insert(calendarId="primary", body=body).execute()
 
 
 def update_event(event_id, summary, date_str, time_str,
-                 duration_min=DEFAULT_DURATION_MIN):
+                 duration_min=DEFAULT_DURATION_MIN, recurrence=None):
     """Update an event created by this bot."""
     service = _calendar_service()
-    body = _event_body(summary, date_str, time_str, duration_min)
+    body = _event_body(summary, date_str, time_str, duration_min, recurrence)
     return service.events().patch(
         calendarId="primary", eventId=event_id, body=body
     ).execute()
