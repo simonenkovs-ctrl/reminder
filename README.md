@@ -87,7 +87,7 @@ python3 -m venv .venv
 
 # положить client_secret.json, затем пройти авторизацию:
 .venv/bin/python gcal_sync.py authurl     # откроет ссылку согласия
-.venv/bin/python gcal_sync.py login <code> # обменять код на token.json
+.venv/bin/python gcal_sync.py login <code> <state> # обменять код на token.json (state из authurl)
 
 # проверить, что контакты читаются:
 .venv/bin/python birthdays.py refresh

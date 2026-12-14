@@ -4,7 +4,7 @@ Google Calendar → Local Reminders Sync.
 
 Команды:
   python gcal_sync.py authurl            — сгенерировать ссылку авторизации (сохраняет PKCE)
-  python gcal_sync.py login <code>       — обменять code на токен и сохранить
+  python gcal_sync.py login <code> <state> — обменять code на токен (state из authurl) и сохранить
   python gcal_sync.py sync               — синхронизировать события сегодня/завтра
 
 Auth: OAuth2 Desktop app (InstalledAppFlow), redirect_uri=http://localhost
@@ -21,7 +21,11 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
 
-SCOPES = ["https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/calendar.events"]
+SCOPES = [
+    "https://www.googleapis.com/auth/calendar.readonly",
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/contacts.readonly",
+]
 BASE_DIR = Path(__file__).resolve().parent
 TOKEN_FILE = BASE_DIR / "token.json"
 CLIENT_FILE = BASE_DIR / "client_secret.json"
@@ -45,17 +49,26 @@ def cmd_authurl():
     print(auth_url)
 
 
-def cmd_login(code: str):
+def cmd_login(code: str, state: str):
     if not PKCE_FILE.exists():
         print("[❌] Нет PKCE-состояния. Сначала: python gcal_sync.py authurl")
         sys.exit(1)
     saved = json.loads(PKCE_FILE.read_text(encoding="utf-8"))
+    if state != saved.get("state"):
+        print("[❌] OAuth state mismatch; token exchange refused")
+        sys.exit(1)
     flow = new_flow()
     flow.code_verifier = saved["code_verifier"]
-    creds = flow.fetch_token(code=code)
+    flow.fetch_token(code=code)
+    creds = flow.credentials
+    required = set(SCOPES)
+    if not creds.valid or not required.issubset(set(creds.scopes or [])):
+        print("[❌] OAuth credentials missing required scopes")
+        sys.exit(1)
 
     TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
     TOKEN_FILE.write_text(creds.to_json(), encoding='utf-8')
+    TOKEN_FILE.chmod(0o600)
     print("[OK] Токен сохранён в token.json")
 
 
@@ -225,10 +238,10 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "authurl":
         cmd_authurl()
     elif len(sys.argv) > 1 and sys.argv[1] == "login":
-        if len(sys.argv) < 3:
-            print("Использование: python gcal_sync.py login <code>")
+        if len(sys.argv) < 4:
+            print("Использование: python gcal_sync.py login <code> <state>")
             sys.exit(1)
-        cmd_login(sys.argv[2])
+        cmd_login(sys.argv[2], sys.argv[3])
     elif len(sys.argv) > 1 and sys.argv[1] == "sync":
         sync()
     else:
